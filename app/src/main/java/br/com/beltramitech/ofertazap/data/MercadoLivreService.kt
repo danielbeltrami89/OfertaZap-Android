@@ -68,16 +68,17 @@ class MercadoLivreService(
     private fun mergeApiItem(apiItem: MercadoLivreItem, htmlItem: MercadoLivreItem?): MercadoLivreItem {
         if (htmlItem == null) return apiItem
 
+        val finalPrice = htmlItem.price ?: apiItem.price
         val finalOriginalPrice = when {
             htmlItem.originalPrice != null -> htmlItem.originalPrice
             htmlItem.price != null && apiItem.price != null && apiItem.price > htmlItem.price -> apiItem.price
             else -> apiItem.originalPrice
-        }
+        }.takeIf { originalPrice -> finalPrice != null && originalPrice != null && originalPrice > finalPrice }
 
         return MercadoLivreItem(
             id = apiItem.id,
             title = apiItem.title.ifBlank { htmlItem.title },
-            price = htmlItem.price ?: apiItem.price,
+            price = finalPrice,
             originalPrice = finalOriginalPrice,
             permalink = htmlItem.permalink
         )
@@ -183,11 +184,10 @@ class MercadoLivreService(
             """<meta\s+property=["']product:price:amount["']\s+content=["']([^"']+)["']""",
             """<meta\s+content=["']([^"']+)["']\s+property=["']product:price:amount["']""",
             """<meta\s+itemprop=["']price["']\s+content=["']([^"']+)["']""",
-            """<span[^>]+class=["'][^"']*andes-money-amount__fraction[^"']*["'][^>]*>\s*([^<]+)""",
             """\"aria-label\"\s*:\s*\"[^\"]*?([0-9]{1,3}(?:\.[0-9]{3})*(?:,[0-9]{2})?)\s*reais"""
         )
 
-        return extractDecimal(text, patterns)
+        return extractDecimal(text, patterns) ?: extractMoneyAmountPrice(text)
     }
 
     private fun extractOriginalPrice(text: String): BigDecimal? {
@@ -197,10 +197,9 @@ class MercadoLivreService(
             """\"previous_price\"\s*:\s*\{[^}]*\"value\"\s*:\s*([0-9]+(?:\.[0-9]+)?)""",
             """\"original_price\"\s*:\s*([0-9]+(?:\.[0-9]+)?)""",
             """\"regular_amount\"\s*:\s*\{[^}]*\"value\"\s*:\s*([0-9]+(?:\.[0-9]+)?)""",
-            """<span[^>]+class=["'][^"']*andes-money-amount--previous[^"']*["'][^>]*>.*?<span[^>]+class=["'][^"']*andes-money-amount__fraction[^"']*["'][^>]*>\s*([^<]+)"""
         )
 
-        return extractDecimal(text, patterns)
+        return extractDecimal(text, patterns) ?: extractMoneyAmountPrice(text, previousOnly = true)
     }
 
     private fun extractAriaPrice(text: String, prefix: String): BigDecimal? {
@@ -221,6 +220,27 @@ class MercadoLivreService(
         return patterns.firstNotNullOfOrNull { pattern ->
             firstMatch(text, pattern)?.let(::parseDecimal)
         }
+    }
+
+    private fun extractMoneyAmountPrice(text: String, previousOnly: Boolean = false): BigDecimal? {
+        val pattern = if (previousOnly) {
+            """<span[^>]+class=["'][^"']*andes-money-amount--previous[^"']*["'][^>]*>.*?<span[^>]+class=["'][^"']*andes-money-amount__fraction[^"']*["'][^>]*>\s*([^<]+)"""
+        } else {
+            """<span[^>]+class=["'][^"']*andes-money-amount__fraction[^"']*["'][^>]*>\s*([^<]+)"""
+        }
+        val fractionMatch = Regex(pattern, setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .find(text)
+            ?: return null
+        val fraction = fractionMatch.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return null
+        val centsSearchStart = fractionMatch.range.last + 1
+        val centsSearchEnd = (centsSearchStart + MONEY_AMOUNT_CENTS_LOOKAHEAD).coerceAtMost(text.length)
+        val nearbyHtml = text.substring(centsSearchStart, centsSearchEnd)
+        val cents = firstMatch(
+            nearbyHtml,
+            """<span[^>]+class=["'][^"']*andes-money-amount__cents[^"']*["'][^>]*>\s*([^<]+)"""
+        )
+
+        return parseDecimal(if (cents.isNullOrBlank()) fraction else "$fraction,$cents")
     }
 
     private fun parseDecimal(rawValue: String): BigDecimal? {
@@ -352,6 +372,10 @@ class MercadoLivreService(
         val finalUrl: String,
         val body: String
     )
+
+    private companion object {
+        const val MONEY_AMOUNT_CENTS_LOOKAHEAD = 300
+    }
 }
 
 sealed class MercadoLivreServiceError(message: String) : Exception(message) {

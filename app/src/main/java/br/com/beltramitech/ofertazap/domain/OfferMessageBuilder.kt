@@ -18,8 +18,8 @@ class OfferMessageBuilder {
     ): String {
         val headlineLine = headline?.let { "🔥 $it 🔥" }
         val footerLine = footer?.let { "_${it}_" }
-        val originalPriceLine = item.originalPrice?.let { "💰 de: ${formatCurrency(it)}" }
         val priceLine = "✅ por: ${item.price?.let(::formatCurrency) ?: "INSERIR VALOR"}"
+        val originalPriceLine = originalPriceLine(item.originalPrice, item.price)
         val linkUrl = shareUrl ?: item.permalink
 
         return listOfNotNull(
@@ -55,8 +55,8 @@ class OfferMessageBuilder {
     ): String {
         val headlineLine = headline?.let { "🔥 $it 🔥" }
         val footerLine = footer?.let { "_${it}_" }
-        val originalPriceLine = item.originalPrice?.let { "💰 de: ${formatCurrency(it)}" }
         val priceLine = item.price?.let { "✅ por: ${formatCurrency(it)}" }
+        val originalPriceLine = originalPriceLine(item.originalPrice, item.price)
         val titleLine = item.title?.let { "✨ ${limitTitle(it).uppercase()}" }
         val linkUrl = shareUrl ?: item.permalink
 
@@ -105,8 +105,8 @@ class OfferMessageBuilder {
     ): String {
         val headlineLine = headline?.let { "🔥 $it 🔥" }
         val footerLine = footer?.let { "_${it}_" }
-        val originalPriceLine = item.originalPrice?.let { "💰 de: ${formatCurrency(it)}" }
         val priceLine = item.price?.let { "✅ por: ${formatCurrency(it)}" }
+        val originalPriceLine = originalPriceLine(item.originalPrice, item.price)
         val titleLine = item.title?.let { "✨ ${limitTitle(it).uppercase()}" }
         val linkUrl = shareUrl ?: item.permalink
 
@@ -150,6 +150,14 @@ class OfferMessageBuilder {
 
     private fun formatCurrency(value: BigDecimal): String {
         return currencyFormatter.format(value)
+    }
+
+    private fun originalPriceLine(originalPrice: BigDecimal?, price: BigDecimal?): String? {
+        return if (originalPrice != null && price != null && originalPrice > price) {
+            "💰 de: ${formatCurrency(originalPrice)}"
+        } else {
+            null
+        }
     }
 
     private fun limitTitle(title: String): String {
